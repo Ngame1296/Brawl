@@ -257,6 +257,14 @@ main p { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1; color: var(--gl
 .note { margin: 0; max-width: 20rem; font-size: 0.875rem; opacity: 0.85; text-align: center; }
 .table-wrap { overflow-x: auto; min-width: 0; border-radius: 1rem; background: var(--track); }
 
+.admin { display: grid; align-content: start; gap: 1.25rem; padding-block: 2rem 4rem; }
+.admin h2 { margin: 0; font-weight: 400; text-shadow: 0.04em 0.05em 0 var(--edge); font-size: clamp(2rem, 5vw, 3rem); }
+.admin h2 span { font-size: 1.25rem; opacity: 0.85; }
+.table-wrap { overflow-x: auto; min-width: 0; border-radius: 1rem; background: var(--track); }
+.admin table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin th, .admin td { padding: 0.75rem 1rem; border-bottom: 1px solid var(--track); white-space: nowrap; }
+.admin th { font-weight: 400; }
+.admin .fields { justify-items: start; }
 .back { color: var(--glow); font-size: 1.125rem; text-decoration-thickness: 0.1em; text-underline-offset: 0.2em; }
 .back:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
 @media (prefers-reduced-motion: reduce) {
@@ -314,9 +322,25 @@ main p { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1; color: var(--gl
   <div class="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i></i></div>
   <a class="back" href="#" id="loading-back" hidden>Return</a>
 </section>
+<section class="admin wrap" id="admin" hidden>
+  <h2>Sign-ups <span id="admin-count"></span></h2>
+  <form class="fields" id="admin-form" novalidate>
+    <label class="sr" for="admin-pass">Admin password</label>
+    <input class="name" id="admin-pass" type="password" placeholder="Admin password" autocomplete="current-password">
+    <button class="btn submit" type="submit">Sign in</button>
+    <p class="status" id="admin-status" role="status" aria-live="polite"></p>
+  </form>
+  <div class="table-wrap" id="admin-table" hidden>
+    <table>
+      <thead><tr><th>Name</th><th>Email</th><th>Supercell ID</th><th>Sent</th><th>Date</th></tr></thead>
+      <tbody id="admin-rows"></tbody>
+    </table>
+  </div>
+  <a class="back" href="#" id="admin-back">Return</a>
+</section>
 <script>
 (function () {
-  var views = { home: document.querySelector('main'), phone: document.getElementById('phone'), loading: document.getElementById('loading') }, timer = null;
+  var views = { home: document.querySelector('main'), phone: document.getElementById('phone'), loading: document.getElementById('loading'), admin: document.getElementById('admin') }, timer = null;
   function show(name) {
     clearTimeout(timer);
     for (var k in views) views[k].hidden = (k !== name);
@@ -355,6 +379,42 @@ main p { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1; color: var(--gl
   });
   document.getElementById('loading-back').addEventListener('click', function (e) { e.preventDefault(); show('home'); });
   document.getElementById('back').addEventListener('click', function (e) { e.preventDefault(); show('home'); });
+
+  /* Admin : accessible en ajoutant #admin à l'adresse, protégée par un mot de passe côté serveur */
+  var aForm = document.getElementById('admin-form'), aStatus = document.getElementById('admin-status'),
+      aTable = document.getElementById('admin-table'), aRows = document.getElementById('admin-rows'),
+      aCount = document.getElementById('admin-count'), aPass = document.getElementById('admin-pass');
+  function cell(tr, text) { var td = document.createElement('td'); td.textContent = text; tr.appendChild(td); }
+  function resetAdmin() { aRows.textContent = ''; aTable.hidden = true; aForm.hidden = false; aCount.textContent = ''; aPass.value = ''; aStatus.textContent = ''; }
+  function openAdmin() { resetAdmin(); show('admin'); aPass.focus(); }
+  aForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var pass = aPass.value;
+    if (!pass) { aStatus.textContent = 'Enter the admin password.'; return; }
+    aStatus.textContent = 'Checking...';
+    fetch('/api/admin', { headers: { Authorization: 'Bearer ' + pass } })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; }); })
+      .then(function (res) {
+        if (res.status === 401) { aStatus.textContent = 'Wrong password.'; return; }
+        if (res.data.error === 'no_password') { aStatus.textContent = 'ADMIN_PASSWORD is not set on the server.'; return; }
+        if (res.data.error === 'no_db') { aStatus.textContent = 'The database is not connected yet.'; return; }
+        if (!res.data.ok) { aStatus.textContent = 'Something went wrong. Try again.'; return; }
+        aRows.textContent = '';
+        res.data.rows.forEach(function (r) {
+          var tr = document.createElement('tr');
+          cell(tr, r.name || ''); cell(tr, r.email || ''); cell(tr, r.supercellId || '');
+          cell(tr, r.sent ? 'yes' : 'no'); cell(tr, r.at ? new Date(r.at).toLocaleString() : '');
+          aRows.appendChild(tr);
+        });
+        aCount.textContent = '(' + res.data.rows.length + ')';
+        aPass.value = ''; aForm.hidden = true; aTable.hidden = false;
+      })
+      .catch(function () { aStatus.textContent = 'Network error. Try again.'; });
+  });
+  function route() { if (location.hash === '#admin') openAdmin(); }
+  window.addEventListener('hashchange', route);
+  route();
+  document.getElementById('admin-back').addEventListener('click', function (e) { e.preventDefault(); location.hash = ''; resetAdmin(); show('home'); });
 })();
 </script>
 </body>
